@@ -2105,6 +2105,12 @@ class ItemsManagementWindow(QWidget):
                 # إذا تطابق كلا الشرطين (أو أحدهما إذا الآخر فارغ)
                 if name_match and size_match:
                     filtered_items.append(item)
+
+            # ترتيب تنازلي حسب الكمية (من الأكبر إلى الأصغر)
+            filtered_items.sort(
+                key=lambda x: int(float(x.get('quantity', 0) or 0)),
+                reverse=True
+            )
             
             # عرض العناصر المفلترة في الجدول
             self.display_filtered_items(filtered_items)
@@ -2228,10 +2234,8 @@ class ItemsManagementWindow(QWidget):
         quantity = item_data.get('quantity', 0)
         quantity_widget = QTableWidgetItem(str(quantity))
         quantity_widget.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-        if self.edit_mode:
-            quantity_widget.setFlags(quantity_widget.flags() | Qt.ItemFlag.ItemIsEditable)
-        else:
-            quantity_widget.setFlags(quantity_widget.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        # الكمية غير قابلة للتحرير دائمًا (تتغير فقط عبر الاستيراد/الفواتير)
+        quantity_widget.setFlags(quantity_widget.flags() & ~Qt.ItemFlag.ItemIsEditable)
         self.table.setItem(row_index, 6, quantity_widget)
     
     def toggle_mode(self):
@@ -2255,10 +2259,10 @@ class ItemsManagementWindow(QWidget):
         self.load_items()
     
     def enable_all_editing(self):
-        """تمكين تحرير جميع الخلايا"""
+        """تمكين تحرير جميع الخلايا ما عدا عمود الرقم وعمود الكمية"""
         for row in range(self.table.rowCount()):
             for col in range(self.table.columnCount()):
-                if col != 0:  # تخطي عمود الرقم (غير قابل للتحرير)
+                if col not in (0, 6):  # تخطي عمود الرقم وعمود الكمية
                     item = self.table.item(row, col)
                     if item:
                         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)

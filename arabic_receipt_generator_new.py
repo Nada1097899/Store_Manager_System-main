@@ -201,13 +201,16 @@ class ArabicReceiptGenerator:
             unit = item.get('unit', 'عدد')
             
             item_display = ArabicReceiptGenerator.safe_text(item_name)
-            if len(item_display) > 20:
-                item_display = item_display[:18] + "..."
+            size_display = ArabicReceiptGenerator.safe_text(size)
+            if size_display:
+                product_cell_html = f"{item_display}<br><span class=\"product-size\">({size_display})</span>"
+            else:
+                product_cell_html = item_display
             
             products_rows += f"""
             <tr>
                 <td class="row-number">{idx + 1}</td>
-                <td class="product-name">{item_display} ({size})</td>
+                <td class="product-name">{product_cell_html}</td>
                 <td class="unit">{unit}</td>
                 <td class="quantity">{item.get('quantity', 0)}</td>
                 <td class="price">{item.get('selling_price', 0):.2f}</td>
@@ -369,8 +372,17 @@ class ArabicReceiptGenerator:
         .product-name {{
             text-align: right;
             padding-right: 8px !important;
-            min-width: 160px;
+            min-width: 220px;
             font-weight: bold;
+            line-height: 1.25;
+            white-space: normal;
+            word-break: break-word;
+            overflow-wrap: anywhere;
+        }}
+
+        .product-size {{
+            font-size: 13px;
+            font-weight: normal;
         }}
         
         .unit {{
@@ -773,7 +785,7 @@ class ArabicReceiptGenerator:
             y += 8
             
             headers = ["", "الصنف", "الوحدة", "الكمية", "سعر البيع", "الإجمالي"]
-            col_widths = [35, 200, 70, 70, 90, 100]
+            col_widths = [35, 240, 70, 70, 90, 100]
             col_positions = [img_width - margin - sum(col_widths[:i+1]) for i in range(6)]
             
             for i, header in enumerate(headers):
@@ -797,32 +809,55 @@ class ArabicReceiptGenerator:
                 
                 num_text = str(idx + 1)
                 num_width = draw.textlength(num_text, font=font_bold)
-                draw.text((col_positions[0] - col_widths[0]//2 + num_width//2, y), num_text, fill='black', font=font_bold)
                 
-                product_text = f"{item_name} ({size})"
-                text_width = draw.textlength(product_text, font=font)
-                if text_width > col_widths[1]:
-                    product_text = product_text[:18] + "..."
-                    text_width = draw.textlength(product_text, font=font)
-                draw.text((col_positions[1] - text_width, y), product_text, fill='black', font=font)
+                product_text = f"{item_name} ({size})" if size else item_name
+
+                # تقسيم نص الصنف على سطرين كحد أقصى مع توسيع خفيف للعمود
+                def wrap_product_text(text, max_width):
+                    words = str(text).split()
+                    if not words:
+                        return [str(text)]
+                    lines = []
+                    current = ""
+                    for word in words:
+                        candidate = (current + " " + word).strip()
+                        if current and draw.textlength(candidate, font=font) > max_width:
+                            lines.append(current)
+                            current = word
+                        else:
+                            current = candidate
+                    if current:
+                        lines.append(current)
+                    return lines[:2]
+
+                product_lines = wrap_product_text(product_text, col_widths[1] - 8)
+                row_lines = max(1, len(product_lines))
+                row_height = (line_height - 5) * row_lines
+                row_y = y
+                
+                draw.text((col_positions[0] - col_widths[0]//2 + num_width//2, row_y), num_text, fill='black', font=font_bold)
+                
+                for line_idx, line_text in enumerate(product_lines):
+                    text_width = draw.textlength(line_text, font=font)
+                    draw.text((col_positions[1] - text_width, row_y + (line_idx * (line_height - 5))), line_text, fill='black', font=font)
                 
                 unit_text = unit
                 unit_width = draw.textlength(unit_text, font=font)
-                draw.text((col_positions[2] - col_widths[2]//2 + unit_width//2, y), unit_text, fill='black', font=font)
+                draw.text((col_positions[2] - col_widths[2]//2 + unit_width//2, row_y), unit_text, fill='black', font=font)
                 
                 qty_text = str(qty)
                 qty_width = draw.textlength(qty_text, font=font)
-                draw.text((col_positions[3] - col_widths[3]//2 + qty_width//2, y), qty_text, fill='black', font=font)
+                draw.text((col_positions[3] - col_widths[3]//2 + qty_width//2, row_y), qty_text, fill='black', font=font)
                 
                 price_text = f"{price:.2f}"
                 price_width = draw.textlength(price_text, font=font)
-                draw.text((col_positions[4] - col_widths[4]//2 + price_width//2, y), price_text, fill='black', font=font)
+                draw.text((col_positions[4] - col_widths[4]//2 + price_width//2, row_y), price_text, fill='black', font=font)
                 
                 subtotal_text = f"{subtotal:.2f}"
                 subtotal_width = draw.textlength(subtotal_text, font=font)
-                draw.text((col_positions[5] - col_widths[5]//2 + subtotal_width//2, y), subtotal_text, fill='black', font=font)
+                draw.text((col_positions[5] - col_widths[5]//2 + subtotal_width//2, row_y), subtotal_text, fill='black', font=font)
                 
-                y += line_height - 5
+                y += row_height
             
             y += 10
             
