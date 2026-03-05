@@ -3763,6 +3763,61 @@ class CreateImportWindow(QWidget):
         except Exception as e:
             QMessageBox.critical(self, "خطأ", f"حدث خطأ أثناء حفظ الفاتورة:\n{str(e)}")
 
+    def save_import_to_csv(self, invoice_data):
+        """حفظ فاتورة الاستيراد في imports_history.csv"""
+        imports_file = "imports_history.csv"
+        all_imports = self.load_imports_history()
+
+        invoice = invoice_data.copy()
+        invoice.setdefault('supplier_phone', '')
+        invoice.setdefault('supplier_address', '')
+        invoice.setdefault('previous_balance', 0.0)
+        invoice.setdefault('total_cumulative', float(invoice.get('total', 0.0)))
+        invoice.setdefault('original_import_id', invoice.get('import_id', ''))
+        invoice.setdefault('payment_count', 0)
+        invoice.setdefault('payment_amount', float(invoice.get('amount_paid', 0.0)))
+
+        all_imports.append(invoice)
+
+        fieldnames = [
+            'import_id', 'supplier_id', 'supplier_name', 'supplier_phone',
+            'supplier_address', 'date', 'due_date', 'products', 'total',
+            'selling_total', 'previous_balance', 'total_cumulative',
+            'amount_paid', 'remaining', 'payment_status', 'notes',
+            'original_import_id', 'payment_count', 'payment_amount'
+        ]
+
+        with open(imports_file, 'w', newline='', encoding='utf-8') as f:
+            writer = csv.DictWriter(f, fieldnames=fieldnames)
+            writer.writeheader()
+
+            for inv in all_imports:
+                row = inv.copy()
+                if isinstance(row.get('products'), list):
+                    row['products'] = json.dumps(row['products'], ensure_ascii=False)
+
+                writer.writerow({
+                    'import_id': row.get('import_id', ''),
+                    'supplier_id': row.get('supplier_id', ''),
+                    'supplier_name': row.get('supplier_name', ''),
+                    'supplier_phone': row.get('supplier_phone', ''),
+                    'supplier_address': row.get('supplier_address', ''),
+                    'date': row.get('date', ''),
+                    'due_date': row.get('due_date', ''),
+                    'products': row.get('products', '[]'),
+                    'total': row.get('total', 0.0),
+                    'selling_total': row.get('selling_total', 0.0),
+                    'previous_balance': row.get('previous_balance', 0.0),
+                    'total_cumulative': row.get('total_cumulative', row.get('total', 0.0)),
+                    'amount_paid': row.get('amount_paid', 0.0),
+                    'remaining': row.get('remaining', 0.0),
+                    'payment_status': row.get('payment_status', 'غير مدفوع'),
+                    'notes': row.get('notes', ''),
+                    'original_import_id': row.get('original_import_id', row.get('import_id', '')),
+                    'payment_count': row.get('payment_count', 0),
+                    'payment_amount': row.get('payment_amount', row.get('amount_paid', 0.0))
+                })
+
     # ✅ تعديل دالة update_inventory لتطبيق التغييرات من الجدول الافتراضي
     def update_inventory(self):
         """تحديث المخزون بمنتجات الاستيراد من الجدول الافتراضي"""
@@ -4424,6 +4479,7 @@ class ImportsHistoryWindow(QWidget):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         
         layout = QVBoxLayout()
+        layout.setSpacing(8)
         
         title = QLabel("سجل فواتير الاستيراد")
         title.setStyleSheet("font-size: 24px; font-weight: bold; color: #2c3e50; padding: 10px;")
@@ -4473,6 +4529,7 @@ class ImportsHistoryWindow(QWidget):
         layout.addLayout(filter_layout)
         
         payment_layout = QHBoxLayout()
+        payment_layout.setSpacing(8)
         
         pay_box = QVBoxLayout()
         pay_box.addWidget(QLabel("دفع للبائع:"))
@@ -4480,23 +4537,29 @@ class ImportsHistoryWindow(QWidget):
         self.payment_to_supplier_input.setDecimals(2)
         self.payment_to_supplier_input.setMinimum(0.0)
         self.payment_to_supplier_input.setMaximum(999999.99)
-        self.payment_to_supplier_input.setPrefix("ج.م ")
+        self.payment_to_supplier_input.setValue(0.0)
         pay_box.addWidget(self.payment_to_supplier_input)
         payment_layout.addLayout(pay_box)
         
         confirm_btn = QPushButton("تأكيد الدفع")
+        confirm_btn.setFixedWidth(120)
+        confirm_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #9b59b6;
+                color: white;
+                padding: 8px 10px;
+                border-radius: 5px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #8e44ad;
+            }
+            QPushButton:disabled {
+                background-color: #bdc3c7;
+            }
+        """)
         confirm_btn.clicked.connect(self.process_bulk_payment)
         payment_layout.addWidget(confirm_btn)
-        
-        self.remaining_sum_label = QLabel("مجموع المتبقي: 0.00 ج.م")
-        self.remaining_sum_label.setStyleSheet(
-            "background-color: #2c3e50; color: white; padding: 8px 12px; border-radius: 5px; font-weight: bold;"
-        )
-        payment_layout.addWidget(self.remaining_sum_label)
-        
-        calc_btn = QPushButton("حساب المتبقي")
-        calc_btn.clicked.connect(self.calculate_supplier_remaining)
-        payment_layout.addWidget(calc_btn)
         
         add_box = QVBoxLayout()
         add_box.addWidget(QLabel("إضافة للمتبقي:"))
@@ -4504,13 +4567,62 @@ class ImportsHistoryWindow(QWidget):
         self.add_remaining_input.setDecimals(2)
         self.add_remaining_input.setMinimum(0.0)
         self.add_remaining_input.setMaximum(999999.99)
-        self.add_remaining_input.setPrefix("ج.م ")
+        self.add_remaining_input.setValue(0.0)
         add_box.addWidget(self.add_remaining_input)
         payment_layout.addLayout(add_box)
         
         add_btn = QPushButton("إضافة")
+        add_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #f39c12;
+                color: white;
+                padding: 8px 10px;
+                border-radius: 5px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #d35400;
+            }
+            QPushButton:disabled {
+                background-color: #bdc3c7;
+            }
+        """)
         add_btn.clicked.connect(self.add_to_remaining)
         payment_layout.addWidget(add_btn)
+
+        self.remaining_sum_label = QLabel("مجموع المتبقي: 0.00 ج.م")
+        self.remaining_sum_label.setStyleSheet("""
+            QLabel {
+                background-color: #2c3e50;
+                color: white;
+                padding: 8px 12px;
+                border-radius: 5px;
+                font-weight: bold;
+                min-width: 250px;
+                text-align: center;
+                font-size: 14px;
+            }
+        """)
+        payment_layout.addWidget(self.remaining_sum_label)
+        
+        calc_btn = QPushButton("حساب المتبقي")
+        calc_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #3498db;
+                color: white;
+                padding: 8px 12px;
+                border-radius: 5px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #2980b9;
+            }
+            QPushButton:disabled {
+                background-color: #bdc3c7;
+            }
+        """)
+        calc_btn.clicked.connect(self.calculate_supplier_remaining)
+        payment_layout.addWidget(calc_btn)
         
         payment_layout.addStretch()
         layout.addLayout(payment_layout)
@@ -4521,6 +4633,15 @@ class ImportsHistoryWindow(QWidget):
             "رقم الفاتورة", "رقم البائع", "اسم البائع", "التاريخ",
             "المنتجات", "إجمالي الفاتورة", "المدفوع", "المتبقي", "الحالة"
         ])
+        self.table.setColumnWidth(0, 140)
+        self.table.setColumnWidth(1, 100)
+        self.table.setColumnWidth(2, 150)
+        self.table.setColumnWidth(3, 120)
+        self.table.setColumnWidth(4, 350)
+        self.table.setColumnWidth(5, 120)
+        self.table.setColumnWidth(6, 100)
+        self.table.setColumnWidth(7, 120)
+        self.table.setColumnWidth(8, 100)
         self.table.verticalHeader().setDefaultSectionSize(100)
         self.table.setStyleSheet(self.get_table_style())
         layout.addWidget(self.table)
@@ -4531,36 +4652,117 @@ class ImportsHistoryWindow(QWidget):
         self.total_paid_label = QLabel("إجمالي المدفوع: 0.00 ج.م")
         self.total_remaining_label = QLabel("إجمالي المتبقي: 0.00 ج.م")
         for label in [self.total_invoices_label, self.total_amount_label, self.total_paid_label, self.total_remaining_label]:
-            label.setStyleSheet(
-                "background-color: #34495e; color: white; padding: 8px 12px; border-radius: 5px; font-weight: bold;"
-            )
+            label.setStyleSheet("""
+                QLabel {
+                    background-color: #34495e;
+                    color: white;
+                    padding: 8px 12px;
+                    border-radius: 5px;
+                    font-weight: bold;
+                    font-size: 12px;
+                    margin: 2px;
+                }
+            """)
             stats_layout.addWidget(label)
         stats_layout.addStretch()
         layout.addLayout(stats_layout)
         
         button_layout = QHBoxLayout()
+        button_layout.setSpacing(8)
         payment_btn = QPushButton("سداد قسط")
+        payment_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #9b59b6;
+                color: white;
+                padding: 8px 15px;
+                border-radius: 5px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #8e44ad;
+            }
+        """)
         payment_btn.clicked.connect(self.process_payment)
         button_layout.addWidget(payment_btn)
         
         edit_btn = QPushButton("تعديل")
+        edit_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #3498db;
+                color: white;
+                padding: 8px 15px;
+                border-radius: 5px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #2980b9;
+            }
+        """)
         edit_btn.clicked.connect(self.toggle_edit_mode)
         button_layout.addWidget(edit_btn)
         
         add_invoice_btn = QPushButton("إضافة")
+        add_invoice_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #2ecc71;
+                color: white;
+                padding: 8px 15px;
+                border-radius: 5px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #27ae60;
+            }
+        """)
         add_invoice_btn.clicked.connect(self.add_new_invoice)
         button_layout.addWidget(add_invoice_btn)
         
         delete_btn = QPushButton("حذف")
+        delete_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #e74c3c;
+                color: white;
+                padding: 8px 15px;
+                border-radius: 5px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #c0392b;
+            }
+        """)
         delete_btn.clicked.connect(self.delete_selected_invoice)
         button_layout.addWidget(delete_btn)
         
         save_btn = QPushButton("حفظ")
+        save_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #f39c12;
+                color: white;
+                padding: 8px 15px;
+                border-radius: 5px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #d35400;
+            }
+        """)
         save_btn.clicked.connect(self.save_changes)
         button_layout.addWidget(save_btn)
         
         button_layout.addStretch()
         exit_btn = QPushButton("خروج")
+        exit_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #7f8c8d;
+                color: white;
+                padding: 8px 15px;
+                border-radius: 5px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #6c7b7d;
+            }
+        """)
         exit_btn.clicked.connect(self.close)
         button_layout.addWidget(exit_btn)
         
@@ -4577,6 +4779,15 @@ class ImportsHistoryWindow(QWidget):
                 selection-background-color: #3498db;
                 selection-color: white;
             }
+            QTableWidget::item {
+                padding: 6px;
+                border-right: 1px solid #d0d0d0;
+                border-bottom: 1px solid #d0d0d0;
+            }
+            QTableWidget::item:selected {
+                background-color: #3498db;
+                color: white;
+            }
             QHeaderView::section {
                 background-color: #2c3e50;
                 color: white;
@@ -4586,6 +4797,9 @@ class ImportsHistoryWindow(QWidget):
                 border: none;
                 border-right: 1px solid #34495e;
                 border-bottom: 1px solid #34495e;
+            }
+            QHeaderView::section:last {
+                border-right: none;
             }
         """
     
@@ -6184,17 +6398,20 @@ class CreateReceiptWindow(QWidget):
             return
         
         try:
-            # ✅ استخدام الدالة البسيطة الجديدة
-            customer_total_remaining = self.get_customer_true_remaining(customer_name)
-            
-            # حساب عدد الفواتير الأصلية
-            history = self.db.load_history()
-            invoice_count = 0
+            history = self.db.load_history() or []
+            customer_id = None
             for invoice in history:
                 if invoice.get('customer_name', '').strip().lower() == customer_name.lower():
-                    receipt_id = invoice.get('receipt_id', '')
-                    if '.' not in receipt_id or receipt_id.startswith('REM_'):
-                        invoice_count += 1
+                    customer_id = invoice.get('customer_id', '') or invoice.get('customer_code', '')
+                    if customer_id:
+                        break
+
+            if customer_id:
+                self.customer_code_input.setText(customer_id)
+
+            latest_records = self._get_customer_latest_records(customer_name, customer_id)
+            invoice_count = len(latest_records)
+            customer_total_remaining = self.get_customer_true_remaining(customer_name, customer_id)
             
             if invoice_count == 0:
                 # العميل جديد غير مسجل
@@ -6214,17 +6431,6 @@ class CreateReceiptWindow(QWidget):
                 self.generate_customer_code(customer_name)
                 
             else:
-                # تحديث حقل الكود إذا وجدنا معرف موجود للعميل
-                customer_id = None
-                for invoice in history:
-                    if invoice.get('customer_name', '').strip().lower() == customer_name.lower():
-                        customer_id = invoice.get('customer_id', '')
-                        if customer_id:
-                            break
-                
-                if customer_id:
-                    self.customer_code_input.setText(customer_id)
-                
                 # العميل موجود - نحدد نوعه بناءً على الرصيد
                 if customer_total_remaining > 0:
                     # عميل له رصيد
@@ -6371,39 +6577,48 @@ class CreateReceiptWindow(QWidget):
             search_text = search_input.text().strip().lower()
             table.setRowCount(0)
             
-            history = self.db.load_history()
+            history = self.db.load_history() or []
             
-            # تجميع العملاء الفريدين
+            # تجميع العملاء الفريدين مع حساب متبقي صحيح (آخر سجل لكل فاتورة)
             customers_dict = {}
             for invoice in history:
                 customer_name = invoice.get('customer_name', '').strip()
-                customer_id = invoice.get('customer_id', '')
+                customer_id = invoice.get('customer_id', '') or invoice.get('customer_code', '')
                 
                 if not customer_name:
                     continue
                 
-                if search_text and search_text not in customer_name.lower():
+                if search_text and search_text not in customer_name.lower() and search_text not in str(customer_id).lower():
                     continue
-                
-                if customer_name not in customers_dict:
-                    customers_dict[customer_name] = {
-                        'id': customer_id,
-                        'phone': invoice.get('customer_phone', ''),
-                        'last_invoice': invoice.get('date', ''),
-                        'remaining': float(invoice.get('remaining', 0))
-                    }
-                else:
-                    # تحديث آخر فاتورة وأكبر متبقي
-                    if invoice.get('date', '') > customers_dict[customer_name]['last_invoice']:
-                        customers_dict[customer_name]['last_invoice'] = invoice.get('date', '')
-                    
-                    # جمع المتبقي من جميع الفواتير
-                    customers_dict[customer_name]['remaining'] += float(invoice.get('remaining', 0))
+
+                customer_key = customer_id if customer_id else customer_name
+                if customer_key in customers_dict:
+                    continue
+
+                latest_records = self._get_customer_latest_records(customer_name, customer_id or None)
+                total_remaining = 0.0
+                last_invoice_date = ""
+
+                for latest_invoice in latest_records.values():
+                    invoice_date = latest_invoice.get('date', '')
+                    if invoice_date > last_invoice_date:
+                        last_invoice_date = invoice_date
+                    try:
+                        total_remaining += float(latest_invoice.get('remaining', 0) or 0)
+                    except (ValueError, TypeError):
+                        pass
+
+                customers_dict[customer_key] = {
+                    'name': customer_name,
+                    'id': customer_id,
+                    'last_invoice': last_invoice_date,
+                    'remaining': total_remaining
+                }
         
             # عرض النتائج
             table.setRowCount(len(customers_dict))
-            for i, (name, data) in enumerate(customers_dict.items()):
-                table.setItem(i, 0, QTableWidgetItem(name))
+            for i, data in enumerate(customers_dict.values()):
+                table.setItem(i, 0, QTableWidgetItem(data['name']))
                 table.setItem(i, 1, QTableWidgetItem(data['id']))
                 table.setItem(i, 2, QTableWidgetItem(data['last_invoice']))
                 table.setItem(i, 3, QTableWidgetItem(f"{data['remaining']:.2f} ج.م"))
@@ -6978,120 +7193,84 @@ class CreateReceiptWindow(QWidget):
             # إذا تم مسح النص بالكامل، تعيين القيمة إلى 0
             spin_box.setValue(0.0)
     
-    def get_customer_true_remaining(self, customer_name):
-        """الحصول على المتبقي الحقيقي للعميل - من آخر قسط فقط لكل فاتورة"""
+    def _customer_matches_invoice(self, invoice, customer_name, customer_id=None):
+        """مطابقة الفاتورة للعميل بالمعرف إن وجد، وإلا بالاسم."""
+        if customer_id:
+            invoice_customer_id = str(invoice.get('customer_id', '')).strip()
+            invoice_customer_code = str(invoice.get('customer_code', '')).strip()
+            target_customer_id = str(customer_id).strip()
+            return invoice_customer_id == target_customer_id or invoice_customer_code == target_customer_id
+        return invoice.get('customer_name', '').strip().lower() == customer_name.strip().lower()
+
+    def _extract_payment_number_from_receipt_id(self, receipt_id):
+        """استخراج رقم القسط من معرف الفاتورة."""
+        if '.' in receipt_id:
+            try:
+                return int(receipt_id.split('.')[-1])
+            except (ValueError, TypeError):
+                return 0
+        return 0
+
+    def _get_customer_latest_records(self, customer_name, customer_id=None):
+        """
+        الحصول على آخر سجل (أحدث قسط) لكل فاتورة أصلية للعميل.
+        يشمل الفواتير العادية و REM_ بدون تكرار.
+        """
+        history = self.db.load_history()
+        if not history:
+            return {}
+
+        latest_by_base_receipt = {}
+
+        # 1) البداية من السجلات الأصلية فقط (أي سجل بدون ".")
+        for invoice in history:
+            if not self._customer_matches_invoice(invoice, customer_name, customer_id):
+                continue
+
+            receipt_id = str(invoice.get('receipt_id', '')).strip()
+            if not receipt_id or '.' in receipt_id:
+                continue
+
+            latest_by_base_receipt[receipt_id] = invoice
+
+        # 2) تحديث كل فاتورة أصلية بآخر قسط لها
+        for invoice in history:
+            if not self._customer_matches_invoice(invoice, customer_name, customer_id):
+                continue
+
+            receipt_id = str(invoice.get('receipt_id', '')).strip()
+            if '.' not in receipt_id:
+                continue
+
+            original_receipt_id = str(invoice.get('original_receipt_id', '')).strip()
+            if not original_receipt_id:
+                original_receipt_id = receipt_id.split('.')[0]
+
+            if original_receipt_id not in latest_by_base_receipt:
+                continue
+
+            current_latest = latest_by_base_receipt[original_receipt_id]
+            current_latest_id = str(current_latest.get('receipt_id', '')).strip()
+
+            if self._extract_payment_number_from_receipt_id(receipt_id) > self._extract_payment_number_from_receipt_id(current_latest_id):
+                latest_by_base_receipt[original_receipt_id] = invoice
+
+        return latest_by_base_receipt
+
+    def get_customer_true_remaining(self, customer_name, customer_id=None):
+        """الحصول على المتبقي الحقيقي للعميل من آخر سجل لكل فاتورة أصلية."""
         try:
-            customer_name_lower = customer_name.strip().lower()
-            history = self.db.load_history()
-            
-            if not history:
-                return 0.0
-            
-            # تجميع الفواتير الأصلية
-            original_invoices = {}
-            for invoice in history:
-                invoice_customer_name = invoice.get('customer_name', '').strip().lower()
-                if invoice_customer_name != customer_name_lower:
-                    continue
-                
-                receipt_id = invoice.get('receipt_id', '')
-                
-                # نأخذ الفواتير الأصلية فقط (بدون أقساط وبدون سجلات REM_)
-                if '.' not in receipt_id and not receipt_id.startswith('REM_'):
-                    original_invoices[receipt_id] = {
-                        'original_invoice': invoice,
-                        'last_payment': invoice  # بداية، الفاتورة الأصلية هي آخر سجل
-                    }
-            
-            # البحث عن آخر قسط لكل فاتورة
-            for invoice in history:
-                invoice_customer_name = invoice.get('customer_name', '').strip().lower()
-                if invoice_customer_name != customer_name_lower:
-                    continue
-                
-                receipt_id = invoice.get('receipt_id', '')
-                
-                # إذا كانت فاتورة قسط (تحتوي على نقطة)
-                if '.' in receipt_id:
-                    parts = receipt_id.split('.')
-                    if len(parts) >= 2:
-                        original_id = parts[0]
-                        
-                        if original_id in original_invoices:
-                            # استخراج رقم القسط
-                            try:
-                                payment_number = int(parts[1])
-                            except:
-                                payment_number = 0
-                            
-                            # الحصول على آخر قسط مسجل حالياً
-                            last_payment = original_invoices[original_id]['last_payment']
-                            last_payment_id = last_payment.get('receipt_id', '')
-                            
-                            # استخراج رقم آخر قسط
-                            last_payment_number = 0
-                            if '.' in last_payment_id:
-                                try:
-                                    last_parts = last_payment_id.split('.')
-                                    if len(last_parts) >= 2:
-                                        last_payment_number = int(last_parts[1])
-                                except:
-                                    pass
-                            
-                            # إذا كان هذا القسط أحدث، نجعله آخر قسط
-                            if payment_number > last_payment_number:
-                                original_invoices[original_id]['last_payment'] = invoice
-            
-            # حساب المتبقي الإجمالي من آخر قسط لكل فاتورة
+            latest_records = self._get_customer_latest_records(customer_name, customer_id)
             total_remaining = 0.0
-            
-            for original_id, data in original_invoices.items():
-                last_payment = data['last_payment']
-                
-                # ✅ نجمع المتبقي من آخر قسط فقط
+            for invoice in latest_records.values():
                 try:
-                    remaining = float(last_payment.get('remaining', 0))
-                    total_remaining += remaining
-                except:
-                    pass
-            
-            # إضافة سجلات REM_ (المتبقي غير المسجل)
-            for invoice in history:
-                invoice_customer_name = invoice.get('customer_name', '').strip().lower()
-                if invoice_customer_name != customer_name_lower:
+                    total_remaining += float(invoice.get('remaining', 0) or 0)
+                except (ValueError, TypeError):
                     continue
-                
-                receipt_id = invoice.get('receipt_id', '')
-                
-                # إضافة سجلات REM_ مباشرة
-                if receipt_id.startswith('REM_'):
-                    try:
-                        remaining = float(invoice.get('remaining', 0))
-                        total_remaining += remaining
-                    except:
-                        pass
-            
             return total_remaining
-            
         except Exception as e:
             print(f"خطأ في حساب المتبقي الحقيقي: {e}")
-            # نسخة احتياطية أبسط
-            try:
-                customer_name_lower = customer_name.strip().lower()
-                history = self.db.load_history()
-                total_remaining = 0.0
-                
-                for invoice in history:
-                    if invoice.get('customer_name', '').strip().lower() == customer_name_lower:
-                        try:
-                            remaining = float(invoice.get('remaining', 0))
-                            total_remaining += remaining
-                        except:
-                            pass
-                
-                return total_remaining
-            except:
-                return 0.0
+            return 0.0
 
     def auto_fill_previous_balance(self):
         """جلب الرصيد السابق تلقائياً من الفواتير الأصلية فقط"""
@@ -7101,47 +7280,38 @@ class CreateReceiptWindow(QWidget):
             return
         
         try:
-            # ✅ ✅ ✅ التصحيح هنا - تأكد من اسم الدالة الصحيح
-            customer_total_remaining = self.get_customer_true_remaining(customer_name)  # ✅ ليس get() !!
-            
-            # حساب عدد الفواتير الأصلية والمبلغ المدفوع
-            history = self.db.load_history()
-            invoice_count = 0
+            customer_id = self.customer_code_input.text().strip() or None
+            history = self.db.load_history() or []
+            if not customer_id:
+                for invoice in history:
+                    if invoice.get('customer_name', '').strip().lower() == customer_name.lower():
+                        customer_id = invoice.get('customer_id', '') or invoice.get('customer_code', '')
+                        if customer_id:
+                            break
+
+            latest_records = self._get_customer_latest_records(customer_name, customer_id)
+            invoice_count = len(latest_records)
+            customer_total_remaining = self.get_customer_true_remaining(customer_name, customer_id)
             total_invoices_amount = 0.0
             total_paid_amount = 0.0
-            
-            for invoice in history:
-                if invoice.get('customer_name', '').strip().lower() == customer_name.lower():
-                    receipt_id = invoice.get('receipt_id', '')
-                    if '.' not in receipt_id or receipt_id.startswith('REM_'):
-                        invoice_count += 1
-                        
-                        # حساب إجمالي الفاتورة
-                        try:
-                            total_amount = float(invoice.get('total', 0))
-                            total_invoices_amount += total_amount
-                        except:
-                            pass
-                        
-                        # حساب المدفوع
-                        try:
-                            paid_amount = float(invoice.get('amount_paid', 0))
-                            total_paid_amount += paid_amount
-                        except:
-                            pass
+
+            for invoice in latest_records.values():
+                try:
+                    total_invoices_amount += float(invoice.get('total', 0) or 0)
+                except (ValueError, TypeError):
+                    pass
+                try:
+                    total_paid_amount += float(invoice.get('amount_paid', 0) or 0)
+                except (ValueError, TypeError):
+                    pass
             
             if invoice_count == 0:
                 QMessageBox.information(self, "معلومات", 
                                     "لا توجد فواتير سابقة لهذا العميل")
                 return
-            
-            # الحصول على معرف العميل
-            customer_id = None
-            for invoice in history:
-                if invoice.get('customer_name', '').strip().lower() == customer_name.lower():
-                    customer_id = invoice.get('customer_id', '')
-                    if customer_id:
-                        break
+
+            if customer_id:
+                self.customer_code_input.setText(customer_id)
             
             # تعيين القيمة في الحقل
             self.previous_balance_input.setValue(customer_total_remaining)
