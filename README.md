@@ -3,7 +3,8 @@
 An integrated financial and inventory management ecosystem designed for high-integrity warehouse operations and real-time accounting. This system focuses on synchronizing supply chain logistics with financial reporting through event-driven data consistency.
 
 ---
-<img width="1920" height="1032" alt="main" src="https://github.com/user-attachments/assets/599de778-d1f7-43ee-8292-7c565c09136e" />
+<img width="1893" height="958" alt="image" src="https://github.com/user-attachments/assets/f48e0e06-3922-4799-be50-e7b9a873c3c0" />
+
 
 ## 1. Architectural Strategy & Design Philosophy
 
@@ -50,4 +51,4 @@ To ensure system performance and usability for large-scale data, specific retrie
 * **UI/UX Strategy:** A dashboard-centric interface designed to minimize the number of clicks required for common operations like "Smart Search" or "Quick Sale."
 
 ---
-**Lead Designer/Developer:** Shady Mayez
+**Lead Designer/Developer:** Nada Ashrf
